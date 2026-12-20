@@ -8,10 +8,14 @@
 - [Expense_Tracker_Blueprint.md](./docs/Expense_Tracker_Blueprint.md) — Software Design Specification (SDS) ฉบับเต็ม
 - [Implementation_Plan_v0.1.0.md](./docs/Implementation_Plan_v0.1.0.md) — แผนการพัฒนา `v0.1.0`
 
-## โครงสร้างโปรเจกต์
+## โครงสร้างโปรเจกต์ (GitHub & Google Drive Mirror)
+ชื่อโฟลเดอร์หลักบน **GitHub** และ **Google Drive (`Expense_Tracker/`)** ออกแบบให้ตรงกันเพื่อให้เปิดอ่านและค้นหาได้ง่าย:
+
 ```text
-expense-tracker/
-├── docs/                           # เอกสารสาธารณะ (docs/private/ ถูก ignore)
+Expense_Tracker/
+├── docs/                           # เอกสารสาธารณะ (mirror ทั้ง GitHub และ Drive)
+│   └── private/                    # ข้อมูลส่วนตัว/Folder IDs (ignored ใน Git, เก็บใน Drive)
+├── config/                         # แม่แบบ *.example.* บน GitHub / สำรองค่าจริงบน Drive
 ├── src/                            # Source Code ที่ push ขึ้น Google Apps Script
 │   ├── appsscript.json             # Manifest (Asia/Bangkok, V8)
 │   ├── Config.gs                   # Script Properties loader, Enums, Schema
@@ -25,11 +29,10 @@ expense-tracker/
 │   ├── Index.html                  # Web App 4-tab layout
 │   ├── Styles.html                 # Responsive mobile-first styling
 │   └── Scripts.html                # Client logic, image compression, modals
-├── config/
-│   ├── .clasp-dev.example.json     # แม่แบบ Script ID ของ DEV
-│   ├── .clasp-prod.example.json    # แม่แบบ Script ID ของ PROD
-│   └── env.example                 # แม่แบบตัวแปร Script Properties / .env
-├── local_assets_cache/             # แคชไฟล์ทดสอบโหมด DOWNLOAD (ignored)
+├── dev/                            # (Drive only) DB_Expense_Tracker_DEV, Slips_Test/, Sample_Slips/
+├── prod/                           # (Drive only) DB_Expense_Tracker_PROD, Slips/, Backups/
+├── archive/                        # (Drive only) ไฟล์ปีเก่าๆ เมื่อแยกฐานข้อมูลรายปี
+├── local_assets_cache/             # แคชไฟล์ทดสอบโหมด DOWNLOAD (local only, ignored)
 ├── .claspignore
 ├── .gitignore
 ├── LICENSE

@@ -143,19 +143,23 @@ function bootstrapDriveFolders() {
   }
 
   const root = getOrCreate(null, 'Expense_Tracker');
-  const docs = getOrCreate(root, '00_Docs_and_Designs');
-  const prod = getOrCreate(root, '01_PROD');
+  const docs = getOrCreate(root, 'docs');
+  const docsPrivate = getOrCreate(docs, 'private');
+  const config = getOrCreate(root, 'config');
+  const prod = getOrCreate(root, 'prod');
   const prodSlips = getOrCreate(prod, 'Slips');
   const prodBackups = getOrCreate(prod, 'Backups');
-  const dev = getOrCreate(root, '02_DEV');
+  const dev = getOrCreate(root, 'dev');
   const devSlipsTest = getOrCreate(dev, 'Slips_Test');
   const devReview = getOrCreate(devSlipsTest, '_Review_Needed');
   const devSamples = getOrCreate(dev, 'Sample_Slips');
-  const archive = getOrCreate(root, '99_Archive');
+  const archive = getOrCreate(root, 'archive');
 
   const result = {
     ROOT_FOLDER_ID: root.getId(),
     DOCS_FOLDER_ID: docs.getId(),
+    DOCS_PRIVATE_FOLDER_ID: docsPrivate.getId(),
+    CONFIG_FOLDER_ID: config.getId(),
     PROD_SLIPS_ROOT_FOLDER_ID: prodSlips.getId(),
     PROD_BACKUP_FOLDER_ID: prodBackups.getId(),
     DEV_SLIPS_ROOT_FOLDER_ID: devSlipsTest.getId(),

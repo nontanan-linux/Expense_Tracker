@@ -91,30 +91,48 @@ expense-tracker/
   - ข้อมูลส่วนตัว/โน้ตภายใน: `docs/private/`, `local_assets_cache/`, ไฟล์สลิป/เอกสาร/สำรองข้อมูล (`.jpg`, `.png`, `.pdf`, `.xlsx`, `.csv` ที่มีข้อมูลจริง)
 - **`.claspignore` (ห้ามขึ้น Apps Script):** `.git/`, `.github/`, `docs/`, `README.md`, `LICENSE`, `local_assets_cache/`, `config/` และสคริปต์เทสต์ฝั่งเครื่อง
 
-### 2.2 โครงสร้างฝั่ง Google Drive (`Expense_Tracker/`)
+### 2.2 โครงสร้างฝั่ง Google Drive (`Expense_Tracker/` — ปรับชื่อให้ตรงกับ GitHub)
 
 ```text
 Expense_Tracker/
-├── 00_Docs_and_Designs/
-│   ├── Expense_Tracker_Blueprint       # เอกสาร SDS ฉบับนี้
-│   └── Expense_Tracker_User_Guide      # คู่มือสั้นๆ สำหรับสมาชิกในครอบครัว
+├── docs/                           # เอกสารสาธารณะที่ mirror จาก GitHub + คู่มือครอบครัว
+│   ├── Expense_Tracker_Blueprint.md
+│   ├── Implementation_Plan_v0.1.0.md
+│   ├── Expense_Tracker_User_Guide  # คู่มือสั้นๆ สำหรับสมาชิกในครอบครัว
+│   └── private/                    # ข้อมูลส่วนตัว (เช่น drive_folder_ids.md, บันทึกภายใน) — ห้ามแชร์ & ไม่ขึ้น GitHub
 │
-├── 01_PROD/
-│   ├── DB_Expense_Tracker_PROD         # Google Sheet ฐานข้อมูลจริง (+ GAS PROD)
-│   ├── Slips/                          # เฉพาะรูปสลิป (ไม่สร้างไฟล์สำหรับเงินสด)
+├── config/                         # สำรองค่าตั้งค่าจริง (.env, .clasp-*.json, Script Properties) — ห้ามขึ้น GitHub
+│
+├── prod/
+│   ├── DB_Expense_Tracker_PROD     # Google Sheet ฐานข้อมูลจริง (+ GAS PROD)
+│   ├── Slips/                      # เฉพาะรูปสลิป (ไม่สร้างไฟล์สำหรับเงินสด)
 │   │   ├── 2026/
-│   │   │   └── 2026-12/                # ระบบสร้างโฟลเดอร์ย่อย ปี/YYYY-MM อัตโนมัติ
-│   │   └── _Review_Needed/             # (ตัวเลือก) พักสลิปที่อ่านวันที่/ยอดไม่ได้เลย
+│   │   │   └── 2026-12/            # ระบบสร้างโฟลเดอร์ย่อย ปี/YYYY-MM อัตโนมัติ
+│   │   └── _Review_Needed/         # (ตัวเลือก) พักสลิปที่อ่านวันที่/ยอดไม่ได้เลย
 │   └── Backups/
-│       └── 2026/                       # DB_Expense_Tracker_PROD_Backup_YYYY-MM.xlsx
+│       └── 2026/                   # DB_Expense_Tracker_PROD_Backup_YYYY-MM.xlsx
 │
-├── 02_DEV/
-│   ├── DB_Expense_Tracker_DEV          # Google Sheet ทดสอบ (+ GAS DEV)
-│   ├── Slips_Test/                     # ปลายทางรูปสลิปฝั่งทดสอบ
-│   └── Sample_Slips/                   # สลิปตัวอย่าง (ปิดบังข้อมูลจริง) ไว้เทสต์ AI/OCR
+├── dev/
+│   ├── DB_Expense_Tracker_DEV      # Google Sheet ทดสอบ (+ GAS DEV)
+│   ├── Slips_Test/                 # ปลายทางรูปสลิปฝั่งทดสอบ
+│   │   └── _Review_Needed/         # พักสลิปทดสอบที่อ่านวันที่ไม่ได้
+│   └── Sample_Slips/               # สลิปตัวอย่าง (ปิดบังข้อมูลจริง) ไว้เทสต์ AI/OCR
 │
-└── 99_Archive/                         # เก็บไฟล์ปีเก่าๆ เมื่อแยกฐานข้อมูลรายปี
+└── archive/                        # เก็บไฟล์ปีเก่าๆ เมื่อแยกฐานข้อมูลรายปี
 ```
+
+#### ตารางเทียบโครงสร้าง GitHub vs. Google Drive (1-to-1 Mirror)
+
+| โฟลเดอร์ | GitHub (`Public / Open Source`) | Google Drive (`Private` ภายใน `Expense_Tracker/`) |
+| :--- | :--- | :--- |
+| **`docs/`** | Blueprint, Implementation Plans | สำเนาเอกสารเดียวกัน + `Expense_Tracker_User_Guide` |
+| **`docs/private/`** | *(ถูกบล็อกใน `.gitignore`)* | `drive_folder_ids.md`, โน้ต/ข้อมูลส่วนตัว |
+| **`config/`** | แม่แบบ `*.example.*` (ไม่มีค่าจริง) | สำรองไฟล์ตั้งค่าจริง (`.env`, `.clasp-*.json`, Script Properties) |
+| **`src/`** | โค้ดหลัก (`*.gs`, `*.html`, `appsscript.json`) | *(โค้ดรันอยู่ใน Google Apps Script ที่ผูกกับ `DB_Expense_Tracker_*`)* |
+| **`dev/`** | *(ไม่เก็บใน Git)* | `DB_Expense_Tracker_DEV`, `Slips_Test/`, `Sample_Slips/` |
+| **`prod/`** | *(ไม่เก็บใน Git)* | `DB_Expense_Tracker_PROD`, `Slips/`, `Backups/` |
+| **`archive/`** | *(ไม่เก็บใน Git)* | ไฟล์ปีเก่าๆ เมื่อแยกฐานข้อมูลรายปี |
+| **`local_assets_cache/`** | *(ถูกบล็อกใน `.gitignore` — มีเฉพาะในเครื่อง)* | *(ไม่เก็บ)* |
 
 - **กฎการจัดเก็บไฟล์ (Project Folder Isolation):** ไฟล์ทั้งหมดของโปรเจกต์ต้องเก็บอยู่ **ภายในโฟลเดอร์ `Expense_Tracker/` เท่านั้น** (ห้ามวางไฟล์กระจัดกระจายนอกโฟลเดอร์โปรเจกต์ ทั้งบน Google Drive และในโฟลเดอร์โปรเจกต์บนเครื่อง)
 - **ข้อสังเกตตำแหน่งโค้ดบน Drive:** โค้ด `.gs` / `.html` จะถูกเก็บอยู่ภายในโปรเจกต์ Google Apps Script (`scriptId`) ไม่ได้วางเป็นไฟล์ `.gs` เปล่าๆ ในโฟลเดอร์ Drive แนะนำให้เริ่มแบบ **Container-bound** ผูกติดกับ `DB_Expense_Tracker_DEV` และ `_PROD` โดยอ้างอิง ID ทั้งหมดผ่าน **Script Properties** เพื่อให้แยกเป็น Standalone ได้ง่ายในภายหลัง
