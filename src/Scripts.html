@@ -1,0 +1,610 @@
+<script>
+  (function () {
+    const state = {
+      pin: sessionStorage.getItem('et_pin') || '',
+      pinRequired: Boolean(window.__INIT_PIN_REQUIRED__),
+      env: 'DEV',
+      today: '',
+      currentMonth: '',
+      assetAccessMode: 'ONLINE',
+      assetDownloadAllowed: false,
+      users: [],
+      accounts: [],
+      categories: [],
+      recordType: 'EXPENSE',
+      slipBase64: '',
+      slipMimeType: '',
+      editingTxn: null
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function fmtMoney(n) {
+      const num = Number(n || 0);
+      return num.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function showToast(msg, kind) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.className = 'toast' + (kind ? ' ' + kind : '');
+      el.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => el.classList.add('hidden'), 3200);
+    }
+
+    function callServer(fnName, ...args) {
+      return new Promise((resolve, reject) => {
+        google.script.run
+          .withSuccessHandler((res) => {
+            if (!res) return reject(new Error('ไม่ได้รับคำตอบจากเซิร์ฟเวอร์'));
+            if (!res.ok) return reject(new Error(res.error || 'เกิดข้อผิดพลาด'));
+            resolve(res.data);
+          })
+          .withFailureHandler((err) => reject(new Error(err && err.message ? err.message : String(err))))
+          [fnName](...args);
+      });
+    }
+
+    function getAuth() {
+      return { pin: state.pin, userId: $('recUser') ? $('recUser').value : '' };
+    }
+
+    function findName(list, idKey, val, nameKey) {
+      const found = list.find((item) => String(item[idKey]) === String(val));
+      return found ? found[nameKey] : (val || '-');
+    }
+
+    function setPendingBadge(count) {
+      const badge = $('pendingBadge');
+      if (count > 0) {
+        badge.textContent = String(count);
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+    }
+
+    function populateSelect(el, items, valueKey, labelFn, placeholder) {
+      const prev = el.value;
+      const opts = [];
+      if (placeholder !== null) {
+        opts.push('<option value="">' + escapeHtml(placeholder) + '</option>');
+      }
+      items.forEach((item) => {
+        opts.push(
+          '<option value="' + escapeHtml(item[valueKey]) + '">' + escapeHtml(labelFn(item)) + '</option>'
+        );
+      });
+      el.innerHTML = opts.join('');
+      if (prev && items.some((i) => String(i[valueKey]) === String(prev))) {
+        el.value = prev;
+      }
+    }
+
+    function populateCategoriesForType(selectEl, type, selectedValue) {
+      const list = state.categories.filter((c) => !type || c.type === type);
+      populateSelect(selectEl, list, 'category_id', (c) => c.category_name, '-- เลือกหมวดหมู่ --');
+      if (selectedValue) selectEl.value = selectedValue;
+    }
+
+    function syncRecordFormVisibility() {
+      const type = state.recordType;
+      document.querySelectorAll('.seg-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.type === type);
+      });
+
+      $('fromAccGroup').classList.toggle('hidden', type === 'INCOME');
+      $('toAccGroup').classList.toggle('hidden', type === 'EXPENSE');
+
+      const methodEl = $('recMethod');
+      if (type === 'INCOME' && methodEl.value === 'ATM_WITHDRAW') {
+        methodEl.value = 'BANK_INCOME';
+      } else if (type === 'TRANSFER' && methodEl.value === 'CASH') {
+        methodEl.value = 'ATM_WITHDRAW';
+      }
+
+      populateCategoriesForType($('recCategory'), type);
+      syncCashNotice();
+    }
+
+    function syncCashNotice() {
+      const isCash = $('recMethod').value === 'CASH';
+      $('cashSlipNotice').classList.toggle('hidden', !isCash);
+      $('recSlipFile').disabled = isCash;
+      if (isCash) {
+        state.slipBase64 = '';
+        state.slipMimeType = '';
+        $('recSlipFile').value = '';
+        $('recSlipPreview').classList.add('hidden');
+      }
+    }
+
+    function compressImageToBase64(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error('อ่านไฟล์รูปไม่สำเร็จ'));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error('ไฟล์รูปไม่ถูกต้อง'));
+          img.onload = () => {
+            const maxDim = 1280;
+            let w = img.width;
+            let h = img.height;
+            if (w > maxDim || h > maxDim) {
+              if (w >= h) {
+                h = Math.round((h * maxDim) / w);
+                w = maxDim;
+              } else {
+                w = Math.round((w * maxDim) / h);
+                h = maxDim;
+              }
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            resolve({ dataUrl, mimeType: 'image/jpeg' });
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    async function bootstrap() {
+      try {
+        const data = await callServer('apiBootstrap', { pin: state.pin });
+        state.env = data.env;
+        state.today = data.today;
+        state.currentMonth = data.currentMonth;
+        state.assetAccessMode = data.assetAccessMode;
+        state.assetDownloadAllowed = Boolean(data.assetDownloadAllowed);
+        state.users = data.users || [];
+        state.accounts = data.accounts || [];
+        state.categories = data.categories || [];
+
+        $('pinOverlay').classList.add('hidden');
+        setPendingBadge(data.pendingCount || 0);
+
+        $('recDate').value = data.today;
+        $('dashMonth').value = data.currentMonth;
+
+        populateSelect($('recUser'), state.users, 'user_id', (u) => u.display_name, null);
+        populateSelect($('recFromAccount'), state.accounts, 'account_id', (a) => a.account_name, '-- เลือกบัญชีต้นทาง --');
+        populateSelect($('recToAccount'), state.accounts, 'account_id', (a) => a.account_name, '-- เลือกบัญชีปลายทาง --');
+        populateSelect($('fltUser'), state.users, 'user_id', (u) => u.display_name, 'ทุกคน');
+        populateSelect($('fltAccount'), state.accounts, 'account_id', (a) => a.account_name, 'ทุกบัญชี');
+
+        // Smart default: pick user's cash wallet if available
+        const firstCash = state.accounts.find((a) => a.account_type === 'CASH');
+        if (firstCash) $('recFromAccount').value = firstCash.account_id;
+
+        syncRecordFormVisibility();
+      } catch (err) {
+        if (String(err.message).indexOf('UNAUTHORIZED_PIN') !== -1) {
+          $('pinOverlay').classList.remove('hidden');
+          $('pinError').textContent = 'รหัส PIN ไม่ถูกต้อง';
+          $('pinError').classList.remove('hidden');
+          return;
+        }
+        showToast(err.message, 'error');
+      }
+    }
+
+    async function submitRecord(targetStatus) {
+      const btnC = $('saveConfirmedBtn');
+      const btnP = $('savePendingBtn');
+      btnC.disabled = true;
+      btnP.disabled = true;
+      try {
+        const isCash = $('recMethod').value === 'CASH';
+        const payload = {
+          txn_date: $('recDate').value,
+          user_id: $('recUser').value,
+          type: state.recordType,
+          amount: $('recAmount').value,
+          from_account_id: state.recordType === 'INCOME' ? '' : $('recFromAccount').value,
+          to_account_id: state.recordType === 'EXPENSE' ? '' : $('recToAccount').value,
+          category_id: $('recCategory').value,
+          payment_method: $('recMethod').value,
+          note: $('recNote').value.trim(),
+          slip_ref_id: $('recSlipRef').value.trim(),
+          status: targetStatus,
+          source: (!isCash && state.slipBase64) ? 'WEB_SLIP' : 'WEB_MANUAL',
+          slip_base64: isCash ? '' : state.slipBase64,
+          slip_mime_type: isCash ? '' : state.slipMimeType
+        };
+
+        const created = await callServer('apiCreateTransaction', getAuth(), payload);
+        showToast(
+          'บันทึก ' + created.txn_id + ' (' + created.status + ') เรียบร้อย',
+          'success'
+        );
+
+        // Reset light fields while keeping smart defaults
+        $('recAmount').value = '';
+        $('recNote').value = '';
+        $('recSlipRef').value = '';
+        $('recSlipFile').value = '';
+        $('recSlipPreview').classList.add('hidden');
+        state.slipBase64 = '';
+        state.slipMimeType = '';
+
+        // Refresh pending badge
+        const pendingRows = await callServer('apiGetTransactions', getAuth(), { status: 'PENDING', limit: 500 });
+        setPendingBadge(pendingRows.length);
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        btnC.disabled = false;
+        btnP.disabled = false;
+      }
+    }
+
+    async function loadPending() {
+      const container = $('pendingList');
+      container.innerHTML = '<div class="empty-state">กำลังโหลด...</div>';
+      try {
+        const rows = await callServer('apiGetTransactions', getAuth(), { status: 'PENDING', limit: 200 });
+        setPendingBadge(rows.length);
+        if (rows.length === 0) {
+          container.innerHTML = '<div class="empty-state">ไม่มีรายการรอตรวจสอบ</div>';
+          return;
+        }
+        container.innerHTML = rows.map((r) => renderTxnCard(r, true)).join('');
+        bindTxnCardActions(container);
+      } catch (err) {
+        container.innerHTML = '<div class="empty-state text-expense">' + escapeHtml(err.message) + '</div>';
+      }
+    }
+
+    async function loadHistory() {
+      const container = $('historyList');
+      container.innerHTML = '<div class="empty-state">กำลังโหลด...</div>';
+      try {
+        const filters = {
+          user_id: $('fltUser').value,
+          account_id: $('fltAccount').value,
+          dateFrom: $('fltDateFrom').value,
+          dateTo: $('fltDateTo').value,
+          search: $('fltSearch').value.trim(),
+          limit: 200
+        };
+        const rows = await callServer('apiGetTransactions', getAuth(), filters);
+        $('historyCount').textContent = rows.length + ' รายการ';
+        if (rows.length === 0) {
+          container.innerHTML = '<div class="empty-state">ไม่พบรายการที่ตรงเงื่อนไข</div>';
+          return;
+        }
+        container.innerHTML = rows.map((r) => renderTxnCard(r, false)).join('');
+        bindTxnCardActions(container);
+      } catch (err) {
+        container.innerHTML = '<div class="empty-state text-expense">' + escapeHtml(err.message) + '</div>';
+      }
+    }
+
+    function renderTxnCard(r, isPendingView) {
+      const userName = findName(state.users, 'user_id', r.user_id, 'display_name');
+      const catName = findName(state.categories, 'category_id', r.category_id, 'category_name');
+      const fromName = r.from_account_id ? findName(state.accounts, 'account_id', r.from_account_id, 'account_name') : '';
+      const toName = r.to_account_id ? findName(state.accounts, 'account_id', r.to_account_id, 'account_name') : '';
+
+      let accText = '';
+      if (r.type === 'INCOME') accText = '→ ' + toName;
+      else if (r.type === 'EXPENSE') accText = fromName + ' →';
+      else accText = fromName + ' → ' + toName;
+
+      const amtClass = r.type === 'INCOME' ? 'text-income' : (r.type === 'EXPENSE' ? 'text-expense' : 'text-transfer');
+      const sign = r.type === 'INCOME' ? '+' : (r.type === 'EXPENSE' ? '-' : '⇄ ');
+      const statusChip = r.status === 'PENDING'
+        ? '<span class="chip chip-pending">PENDING</span>'
+        : '<span class="chip chip-confirmed">CONFIRMED</span>';
+      const cashChip = r.payment_method === 'CASH' ? '<span class="chip chip-cash">CASH</span>' : '';
+
+      const encoded = escapeHtml(JSON.stringify(r));
+      const slipBtns = r.slip_file_id
+        ? '<button type="button" class="btn btn-secondary btn-sm" data-action="preview" data-file="' + escapeHtml(r.slip_file_id) + '">ดูสลิป</button>' +
+          (state.assetDownloadAllowed
+            ? '<button type="button" class="btn btn-secondary btn-sm" data-action="download" data-file="' + escapeHtml(r.slip_file_id) + '">ดาวน์โหลด</button>'
+            : '')
+        : '';
+
+      const primaryBtn = isPendingView
+        ? '<button type="button" class="btn btn-primary btn-sm" data-action="confirm" data-txn="' + encoded + '">ยืนยัน</button>'
+        : '<button type="button" class="btn btn-secondary btn-sm" data-action="edit" data-txn="' + encoded + '">แก้ไข</button>';
+
+      return (
+        '<div class="list-item">' +
+          '<div class="list-top">' +
+            '<div>' +
+              '<div class="list-title">' + escapeHtml(r.note || catName || r.type) + '</div>' +
+              '<div class="list-meta">' +
+                statusChip + cashChip +
+                escapeHtml(r.txn_date || 'ยังไม่ระบุวันที่') + ' · ' + escapeHtml(userName) +
+                '<br/>' + escapeHtml(accText) + ' · ' + escapeHtml(catName) +
+                '<br/><span style="opacity:0.8">' + escapeHtml(r.txn_id) + ' (' + escapeHtml(r.source) + ')</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="list-amount ' + amtClass + '">' + sign + fmtMoney(r.amount) + '</div>' +
+          '</div>' +
+          '<div class="actions-bar">' +
+            primaryBtn +
+            slipBtns +
+            '<button type="button" class="btn btn-danger btn-sm" data-action="delete" data-id="' + escapeHtml(r.txn_id) + '">ลบ</button>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
+    function bindTxnCardActions(container) {
+      container.querySelectorAll('button[data-action]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const action = btn.dataset.action;
+          if (action === 'delete') {
+            const id = btn.dataset.id;
+            if (!confirm('ต้องการยกเลิก (Soft Delete) รายการ ' + id + ' หรือไม่?')) return;
+            try {
+              await callServer('apiSoftDelete', getAuth(), id);
+              showToast('ยกเลิกรายการ ' + id + ' แล้ว', 'success');
+              loadPending();
+              if ($('tab-history').classList.contains('active')) loadHistory();
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          } else if (action === 'preview' || action === 'download') {
+            handleSlipAction(btn.dataset.file, action);
+          } else if (action === 'confirm' || action === 'edit') {
+            openEditModal(JSON.parse(btn.dataset.txn), action === 'confirm');
+          }
+        });
+      });
+    }
+
+    async function handleSlipAction(fileId, action) {
+      try {
+        if (action === 'download') {
+          const asset = await callServer('apiGetSlipAsset', getAuth(), fileId, 'USER_DOWNLOAD', 'DOWNLOAD');
+          const a = document.createElement('a');
+          a.href = asset.dataUrl;
+          a.download = asset.fileName || 'slip.jpg';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          showToast('ดาวน์โหลดสลิปเรียบร้อย', 'success');
+          return;
+        }
+        const asset = await callServer('apiGetSlipAsset', getAuth(), fileId, 'PREVIEW');
+        $('slipModalTitle').textContent = asset.fileName || 'รูปสลิป';
+        if (asset.dataUrl) {
+          $('slipModalBody').innerHTML = '<img src="' + asset.dataUrl + '" style="width:100%;border-radius:10px;" />';
+        } else {
+          $('slipModalBody').innerHTML =
+            '<iframe class="modal-frame" src="' + escapeHtml(asset.previewUrl) + '"></iframe>' +
+            '<div class="hint" style="margin-top:8px;">โหมด: ' + escapeHtml(asset.mode) + ' · <a href="' + escapeHtml(asset.url) + '" target="_blank">เปิดใน Google Drive</a></div>';
+        }
+        $('slipModal').classList.remove('hidden');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function openEditModal(txn, isConfirmMode) {
+      state.editingTxn = { txn, isConfirmMode };
+      $('editModalTitle').textContent = (isConfirmMode ? 'ยืนยันรายการ ' : 'แก้ไขรายการ ') + txn.txn_id;
+
+      const userOpts = state.users.map((u) =>
+        '<option value="' + escapeHtml(u.user_id) + '"' + (u.user_id === txn.user_id ? ' selected' : '') + '>' + escapeHtml(u.display_name) + '</option>'
+      ).join('');
+      const accOpts = (selected) => '<option value="">-- ไม่ระบุ --</option>' + state.accounts.map((a) =>
+        '<option value="' + escapeHtml(a.account_id) + '"' + (a.account_id === selected ? ' selected' : '') + '>' + escapeHtml(a.account_name) + '</option>'
+      ).join('');
+      const catOpts = (type, selected) => '<option value="">-- เลือกหมวดหมู่ --</option>' +
+        state.categories.filter((c) => c.type === type).map((c) =>
+          '<option value="' + escapeHtml(c.category_id) + '"' + (c.category_id === selected ? ' selected' : '') + '>' + escapeHtml(c.category_name) + '</option>'
+        ).join('');
+
+      $('editModalBody').innerHTML =
+        '<div class="field-row">' +
+          '<div class="field"><label>วันที่</label><input id="edDate" type="date" value="' + escapeHtml(txn.txn_date || state.today) + '" /></div>' +
+          '<div class="field"><label>สมาชิก</label><select id="edUser">' + userOpts + '</select></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label>ประเภท</label><select id="edType">' +
+            '<option value="EXPENSE"' + (txn.type === 'EXPENSE' ? ' selected' : '') + '>EXPENSE</option>' +
+            '<option value="INCOME"' + (txn.type === 'INCOME' ? ' selected' : '') + '>INCOME</option>' +
+            '<option value="TRANSFER"' + (txn.type === 'TRANSFER' ? ' selected' : '') + '>TRANSFER</option>' +
+          '</select></div>' +
+          '<div class="field"><label>จำนวนเงิน</label><input id="edAmount" type="number" step="0.01" min="0" value="' + escapeHtml(txn.amount) + '" /></div>' +
+        '</div>' +
+        '<div class="field-row">' +
+          '<div class="field"><label>บัญชีต้นทาง</label><select id="edFrom">' + accOpts(txn.from_account_id) + '</select></div>' +
+          '<div class="field"><label>บัญชีปลายทาง</label><select id="edTo">' + accOpts(txn.to_account_id) + '</select></div>' +
+        '</div>' +
+        '<div class="field"><label>หมวดหมู่</label><select id="edCategory">' + catOpts(txn.type, txn.category_id) + '</select></div>' +
+        '<div class="field"><label>รายละเอียด</label><input id="edNote" type="text" value="' + escapeHtml(txn.note || '') + '" /></div>' +
+        '<button type="button" id="edSaveBtn" class="btn btn-primary" style="width:100%;">' +
+          (isConfirmMode ? 'ยืนยันรายการ (CONFIRMED)' : 'บันทึกการแก้ไข') +
+        '</button>';
+
+      $('edType').addEventListener('change', () => {
+        $('edCategory').innerHTML = catOpts($('edType').value, '');
+      });
+
+      $('edSaveBtn').addEventListener('click', async () => {
+        $('edSaveBtn').disabled = true;
+        try {
+          const updates = {
+            txn_date: $('edDate').value,
+            user_id: $('edUser').value,
+            type: $('edType').value,
+            amount: $('edAmount').value,
+            from_account_id: $('edType').value === 'INCOME' ? '' : $('edFrom').value,
+            to_account_id: $('edType').value === 'EXPENSE' ? '' : $('edTo').value,
+            category_id: $('edCategory').value,
+            note: $('edNote').value.trim()
+          };
+          const fn = isConfirmMode ? 'apiConfirmPending' : 'apiUpdateTransaction';
+          await callServer(fn, getAuth(), txn.txn_id, updates);
+          $('editModal').classList.add('hidden');
+          showToast(isConfirmMode ? 'ยืนยันรายการแล้ว' : 'แก้ไขรายการแล้ว', 'success');
+          if ($('tab-pending').classList.contains('active')) loadPending();
+          if ($('tab-history').classList.contains('active')) loadHistory();
+        } catch (err) {
+          showToast(err.message, 'error');
+        } finally {
+          $('edSaveBtn').disabled = false;
+        }
+      });
+
+      $('editModal').classList.remove('hidden');
+    }
+
+    async function loadDashboard() {
+      try {
+        const month = $('dashMonth').value || state.currentMonth;
+        const d = await callServer('apiGetDashboard', getAuth(), { month });
+        setPendingBadge(d.pendingCount || 0);
+
+        $('kpiIncome').textContent = fmtMoney(d.totals.income);
+        $('kpiExpense').textContent = fmtMoney(d.totals.expense);
+        $('kpiNet').textContent = fmtMoney(d.totals.net);
+        $('kpiNet').className = 'kpi-value ' + (d.totals.net >= 0 ? 'text-income' : 'text-expense');
+
+        renderAccounts($('cashWalletsList'), d.cashWallets, 'ยังไม่มีกระเป๋าเงินสด');
+        renderAccounts($('bankAccountsList'), d.bankAccounts, 'ยังไม่มีบัญชีธนาคาร');
+
+        $('memberBreakdown').innerHTML = d.byMember.length === 0
+          ? '<div class="empty-state">ยังไม่มีรายการในเดือนนี้</div>'
+          : d.byMember.map((m) =>
+              '<div class="account-row">' +
+                '<div><strong>' + escapeHtml(m.display_name) + '</strong>' +
+                  '<div class="hint">รับ ' + fmtMoney(m.income) + ' · จ่าย ' + fmtMoney(m.expense) + '</div>' +
+                '</div>' +
+                '<div class="list-amount ' + (m.net >= 0 ? 'text-income' : 'text-expense') + '">' + fmtMoney(m.net) + '</div>' +
+              '</div>'
+            ).join('');
+
+        const maxCat = Math.max(1, ...d.byCategory.map((c) => c.amount));
+        $('categoryBreakdown').innerHTML = d.byCategory.length === 0
+          ? '<div class="empty-state">ยังไม่มีรายการในเดือนนี้</div>'
+          : d.byCategory.map((c) => {
+              const pct = Math.min(100, Math.round((c.amount / maxCat) * 100));
+              const budgetText = c.budget_limit ? ' / งบ ' + fmtMoney(c.budget_limit) : '';
+              return (
+                '<div style="margin-bottom:10px;">' +
+                  '<div style="display:flex;justify-content:space-between;font-size:0.86rem;">' +
+                    '<span><strong>' + escapeHtml(c.category_name) + '</strong> <span class="hint">' + escapeHtml(c.type) + budgetText + '</span></span>' +
+                    '<strong>' + fmtMoney(c.amount) + '</strong>' +
+                  '</div>' +
+                  '<div class="bar-track"><div class="bar-fill ' + (c.type === 'INCOME' ? 'income' : '') + '" style="width:' + pct + '%;"></div></div>' +
+                '</div>'
+              );
+            }).join('');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    }
+
+    function renderAccounts(el, list, emptyText) {
+      if (!list || list.length === 0) {
+        el.innerHTML = '<div class="empty-state">' + escapeHtml(emptyText) + '</div>';
+        return;
+      }
+      el.innerHTML = list.map((a) =>
+        '<div class="account-row">' +
+          '<div>' +
+            '<strong>' + escapeHtml(a.account_name) + '</strong>' +
+            '<div class="hint">' + escapeHtml(a.account_id) + ' · ' + escapeHtml(a.owner_name) + '</div>' +
+          '</div>' +
+          '<div class="list-amount ' + (a.balance >= 0 ? '' : 'text-expense') + '">' + fmtMoney(a.balance) + '</div>' +
+        '</div>'
+      ).join('');
+    }
+
+    function switchTab(tab) {
+      document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+      document.querySelectorAll('.nav-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+      $('tab-' + tab).classList.add('active');
+      if (tab === 'pending') loadPending();
+      if (tab === 'history') loadHistory();
+      if (tab === 'dashboard') loadDashboard();
+    }
+
+    // Event bindings
+    document.querySelectorAll('.nav-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.recordType = btn.dataset.type;
+        syncRecordFormVisibility();
+      });
+    });
+
+    $('recMethod').addEventListener('change', syncCashNotice);
+
+    $('recSlipFile').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) {
+        state.slipBase64 = '';
+        state.slipMimeType = '';
+        $('recSlipPreview').classList.add('hidden');
+        return;
+      }
+      try {
+        const compressed = await compressImageToBase64(file);
+        state.slipBase64 = compressed.dataUrl;
+        state.slipMimeType = compressed.mimeType;
+        $('recSlipPreview').src = compressed.dataUrl;
+        $('recSlipPreview').classList.remove('hidden');
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    $('saveConfirmedBtn').addEventListener('click', () => submitRecord('CONFIRMED'));
+    $('savePendingBtn').addEventListener('click', () => submitRecord('PENDING'));
+    $('refreshPendingBtn').addEventListener('click', loadPending);
+    $('applyFilterBtn').addEventListener('click', loadHistory);
+    $('dashMonth').addEventListener('change', loadDashboard);
+
+    $('closeSlipModalBtn').addEventListener('click', () => $('slipModal').classList.add('hidden'));
+    $('closeEditModalBtn').addEventListener('click', () => $('editModal').classList.add('hidden'));
+
+    $('pinSubmitBtn').addEventListener('click', async () => {
+      const pin = $('pinInput').value.trim();
+      try {
+        const res = await callServer('apiVerifyPin', pin);
+        if (!res.valid) {
+          $('pinError').textContent = 'รหัส PIN ไม่ถูกต้อง';
+          $('pinError').classList.remove('hidden');
+          return;
+        }
+        state.pin = pin;
+        sessionStorage.setItem('et_pin', pin);
+        $('pinError').classList.add('hidden');
+        bootstrap();
+      } catch (err) {
+        showToast(err.message, 'error');
+      }
+    });
+
+    // Startup
+    if (!state.pinRequired || state.pin) {
+      bootstrap();
+    }
+  })();
+</script>

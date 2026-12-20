@@ -2,7 +2,7 @@
 
 ระบบบันทึกรายรับ-รายจ่ายและติดตามเงินสดภายในครอบครัว (Multi-user / Multi-account) พัฒนาบน **Google Apps Script + Google Sheets + Google Drive** พร้อมแนวทางพัฒนาแบบ Local-first ด้วย **VS Code + Git + GitHub (Open Source) + `clasp`**
 
-> **สถานะปัจจุบัน:** เตรียมโครงสร้างโปรเจกต์และเอกสารสำหรับ `v0.1.0`
+> **สถานะปัจจุบัน:** พัฒนาโค้ด **`v0.1.0` (Foundation & Web App MVP)** เสร็จสมบูรณ์ใน `src/` — พร้อม push ขึ้น `Expense_Tracker_DEV` และทดสอบ End-to-End
 
 ## เอกสารออกแบบ (Documentation)
 - [Expense_Tracker_Blueprint.md](./docs/Expense_Tracker_Blueprint.md) — Software Design Specification (SDS) ฉบับเต็ม
@@ -13,7 +13,18 @@
 expense-tracker/
 ├── docs/                           # เอกสารสาธารณะ (docs/private/ ถูก ignore)
 ├── src/                            # Source Code ที่ push ขึ้น Google Apps Script
-│   └── appsscript.json
+│   ├── appsscript.json             # Manifest (Asia/Bangkok, V8)
+│   ├── Config.gs                   # Script Properties loader, Enums, Schema
+│   ├── SheetRepository.gs          # Data-access layer (Google Sheets)
+│   ├── AuthGuard.gs                # Web App PIN & Active User guard
+│   ├── AssetService.gs             # Drive slips (ONLINE / DOWNLOAD, skip CASH)
+│   ├── TransactionService.gs       # LockService, txn_id, dedup, lifecycle
+│   ├── DashboardService.gs         # KPIs, cash wallets & breakdowns
+│   ├── Main.gs                     # doGet, API wrappers, doPost stub (v0.2.0)
+│   ├── Setup.gs                    # initSchema, seedDevData, bootstrapDriveFolders, healthCheck
+│   ├── Index.html                  # Web App 4-tab layout
+│   ├── Styles.html                 # Responsive mobile-first styling
+│   └── Scripts.html                # Client logic, image compression, modals
 ├── config/
 │   ├── .clasp-dev.example.json     # แม่แบบ Script ID ของ DEV
 │   ├── .clasp-prod.example.json    # แม่แบบ Script ID ของ PROD
@@ -44,11 +55,17 @@ Repository นี้เป็นแบบ **Public / Open Source** โปรด�
    cp config/.clasp-dev.example.json config/.clasp-dev.json
    cp config/.clasp-dev.json .clasp.json
    ```
-3. สร้าง **Script Properties** ใน Google Apps Script ตามรายชื่อใน [`config/env.example`](./config/env.example)
-4. Push โค้ดขึ้น `Expense_Tracker_DEV`:
+3. Push โค้ดขึ้น `Expense_Tracker_DEV`:
    ```bash
    clasp push
    ```
+4. เปิด Google Apps Script Editor ของ `Expense_Tracker_DEV` แล้วรันฟังก์ชันใน `Setup.gs` ตามลำดับ:
+   - `bootstrapDriveFolders()` — สร้างโครงสร้างโฟลเดอร์ทั้งหมดไว้ภายใน `Expense_Tracker/` เท่านั้น และแสดง Folder IDs
+   - นำ IDs ไปกรอกใน **Project Settings → Script Properties** ตาม [`config/env.example`](./config/env.example) (`ENV=DEV`, `SPREADSHEET_ID`, `SLIPS_ROOT_FOLDER_ID`, `REVIEW_FOLDER_ID`, `ASSET_ACCESS_MODE`, `ASSET_DOWNLOAD_ALLOWED`)
+   - `initSchema()` — สร้างชีตทั้ง 5 แท็บพร้อมสูตรหน้า `Dashboard`
+   - `seedDevData()` — ใส่ข้อมูลสมมติสำหรับทดสอบ `DEV` *(ชื่อจริงให้แก้บน Google Sheet ส่วนตัวเท่านั้น)*
+   - `healthCheck()` — ตรวจความพร้อมทั้งหมด
+5. กด **Deploy → New deployment → Web app** เพื่อเปิดใช้งานหน้าเว็บ 4 แท็บ
 
 ## สัญญาอนุญาต (License)
 เผยแพร่ภายใต้ [MIT License](./LICENSE)
