@@ -1,0 +1,40 @@
+# Secrets & Environment Variables (NEVER commit to Public GitHub)
+.env
+.env.*
+!.env.example
+.clasprc.json
+
+# clasp project bindings containing real Script IDs
+.clasp.json
+config/.clasp-dev.json
+config/.clasp-prod.json
+
+# Keep example templates tracked
+!config/env.example
+!config/.clasp-dev.example.json
+!config/.clasp-prod.example.json
+
+# Private notes & personal data
+docs/private/
+local_assets_cache/
+
+# Real assets, slips, exports & backups (store in Google Drive only)
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.heic
+*.pdf
+*.xlsx
+*.xls
+*.csv
+*.zip
+
+# OS / Editor / Logs
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+node_modules/
+.vscode/*
+!.vscode/extensions.json

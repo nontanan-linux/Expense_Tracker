@@ -1,0 +1,15 @@
+# Push only source files under src/ to Google Apps Script
+.git/
+.github/
+.vscode/
+node_modules/
+docs/
+config/
+local_assets_cache/
+README.md
+LICENSE
+.gitignore
+.claspignore
+*.md
+*.test.js
+*.test.gs
